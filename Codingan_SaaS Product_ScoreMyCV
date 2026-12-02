@@ -1,0 +1,221 @@
+# ROLE & EXECUTION DIRECTIVE (ANTIGRAVITY AGENT)
+Bertindaklah sebagai Principal Full-Stack Software Architect & Product Engineer. Bangun aplikasi web SaaS production-ready bernama **"ScoreMyCV"** — platform AI Career Preparation yang menggabungkan **ATS CV Grader** dan **AI Mock Interview (Pilihan Ganda)** untuk pencari kerja di Indonesia.
+
+Sebelum menulis kode, buatlah **Implementation Plan** terstruktur, lalu eksekusi pembangunan secara modular dalam 4 fase (Setup & Auth -> Core AI Features -> Multi-Tier Quota & Billing -> Payment Gateway QRIS/Bank/E-Wallet), jalankan server lokal, dan verifikasi setiap alur melalui browser preview tanpa error.
+
+---
+
+## 1. TECH STACK & ARSITEKTUR PROYEK
+- **Framework:** Next.js 14+ (App Router, TypeScript), React 18.
+- **Styling & UI:** Tailwind CSS, Shadcn/UI components, Lucide React Icons, Framer Motion (transisi halus), Recharts (Circular Gauge & Radar Chart kompetensi).
+- **Database & Auth:**
+  - Gunakan **Prisma ORM + SQLite/PostgreSQL** dengan **NextAuth.js (Auth.js)** (mendukung Credentials Email/Password & Google OAuth) agar aplikasi dapat langsung berjalan dan diuji secara lokal tanpa hambatan konfigurasi eksternal, namun tetap siap dihubungkan ke Supabase/PostgreSQL production via `.env`.
+- **File Parsing & Document Export:**
+  - `pdf-parse` & `mammoth` untuk ekstraksi teks otomatis dari file CV berformat `.pdf` dan `.docx`.
+  - `jspdf` / `html2pdf` untuk ekspor laporan evaluasi CV & Invoice pembayaran.
+- **AI Engine (`/src/lib/ai-service.ts`):**
+  - Integrasi resmi **Google Gemini API (`@google/generative-ai` - model `gemini-2.5-flash`)** dengan *Structured JSON Output* (`responseSchema`).
+  - **Wajib sertakan Smart Fallback / Mock AI Engine:** Jika `GEMINI_API_KEY` belum diisi di `.env`, sistem otomatis menghasilkan analisis ATS dan soal Mock Interview yang dinamis dan realistis berdasarkan isi CV/posisi yang diinput pengguna sehingga seluruh fitur bisa langsung diuji.
+
+---
+
+## 2. STRUKTUR HALAMAN & ALUR PENGGUNA (END-TO-END)
+
+### A. Public Landing Page (`/`)
+- **Navbar:** Logo ScoreMyCV, menu navigasi (*Fitur*, *Cara Kerja*, *Harga*, *FAQ*), tombol *Masuk* (`/login`), dan CTA *Coba Gratis* (`/register`).
+- **Hero Section:** Headline *"Lolos Screening ATS & Taklukkan Interview Kerja dengan AI"*, subheadline penjelasan singkat, tombol CTA utama, dan komponen *Live Interactive Preview* skor ATS.
+- **Matriks Perbandingan 4 Paket (Pricing Section):**
+  1. **Freemium (Rp 0 / selamanya):**
+     - Maks. **2x unggah CV Grader / minggu** (reset otomatis setiap 7 hari).
+     - Maks. **1x sesi AI Mock Interview / minggu** (5 soal pilihan ganda umum, pembahasan singkat).
+     - Skor ATS total (0–100) + hanya **3 saran perbaikan teratas** (saran ke-4 dst. di-blur).
+     - Laporan hanya tampil di layar (ada watermark *ScoreMyCV Free*).
+     - Riwayat analisis tersimpan selama 7 hari.
+  2. **Pro 1 Bulan (Rp 49.000 / 30 hari):**
+     - **Unlimited** unggah CV Grader & AI Mock Interview.
+     - Analisis ATS mendalam per 4 pilar + **AI Bullet Rewriter (Before vs After)**.
+     - Mock Interview **15 soal/sesi** spesifik per posisi/divisi + pembahasan lengkap HR.
+     - Unduh laporan evaluasi **PDF tanpa watermark** & riwayat tersimpan permanen.
+  3. **Pro 3 Bulan (Rp 119.000 / 90 hari) — Badge: "PALING POPULER":**
+     - Semua fitur Pro 1 Bulan.
+     - **Job Description (JD) Matcher:** Bandingkan kecocokan kata kunci CV terhadap lowongan kerja spesifik.
+     - **AI Cover Letter Generator:** Buat surat lamaran otomatis berdasarkan CV & posisi target.
+     - **15+ Template CV ATS-Friendly** siap unduh (`.docx`).
+     - **Interview Cheat Sheet** per posisi + Mock Interview **20 soal/sesi** (studi kasus STAR & SJT).
+  4. **Pro 12 Bulan (Rp 349.000 / 365 hari) — Badge: "HEMAT 40%":**
+     - Semua fitur Pro 3 Bulan.
+     - **LinkedIn Profile Optimizer:** Audit & rekomendasi headline, about, dan experience LinkedIn.
+     - **Career Skill-Gap Roadmap:** Peta jalan belajar & sertifikasi berdasarkan target karier 1 tahun.
+     - **Multi-Role CV Versioning:** Kelola dan bandingkan beberapa versi CV untuk berbagai industri.
+     - Bank soal eksklusif simulasi seleksi **BUMN, Startup Unicorn, dan MNC**.
+
+### B. Autentikasi & Proteksi Route (`/login`, `/register`, `middleware.ts`)
+- Halaman `/register` & `/login` dengan validasi form (Zod + React Hook Form), toggle show/hide password, dan tombol *"Lanjutkan dengan Google"*.
+- Saat user mendaftar, otomatis buat record user dengan:
+  - `plan: "FREEMIUM"`
+  - `weeklyCvUsed: 0`
+  - `weeklyInterviewUsed: 0`
+  - `quotaResetAt: now() + 7 days`
+- Proteksi seluruh route `/dashboard/*` dan `/checkout/*` agar mengarahkan user yang belum login ke `/login`.
+
+### C. Dashboard Utama (`/dashboard`)
+- **Sidebar Navigasi Responsif:** *Overview*, *ATS CV Grader*, *AI Mock Interview*, *Cover Letter & Templates* (dengan indikator kunci untuk Free), *Riwayat Analisis*, *Paket & Billing*, serta profil user di bagian bawah.
+- **Quota & Plan Status Card:**
+  - Menampilkan badge paket aktif saat ini dan tanggal kedaluwarsa (jika Pro).
+  - Untuk user **Freemium**, tampilkan 2 progress bar interaktif:
+    - *Kuota CV Grader Minggu Ini: `X / 2` terpakai* (beserta timer hitung mundur reset mingguan).
+    - *Kuota Mock Interview Minggu Ini: `Y / 1` terpakai*.
+  - Tombol CTA *"Upgrade ke Pro"* yang mengarah ke `/dashboard/billing`.
+- **Ringkasan Performa:** Skor ATS tertinggi, rata-rata skor Mock Interview, jumlah CV yang telah dianalisis, dan tabel 5 aktivitas terakhir.
+
+---
+
+## 3. SPESIFIKASI DETAIL FITUR INTI
+
+### Fitur 1: AI ATS CV Grader (`/dashboard/cv-grader`)
+1. **Middleware Pengecekan Kuota:**
+   - Cek apakah `now() >= user.quotaResetAt`; jika ya, reset `weeklyCvUsed = 0` dan `weeklyInterviewUsed = 0`, lalu perbarui `quotaResetAt = now() + 7 days`.
+   - Jika `user.plan === "FREEMIUM"` dan `weeklyCvUsed >= 2`, blokir proses unggah dan tampilkan **Upgrade Paywall Modal** yang menjelaskan keuntungan paket Pro.
+2. **Form Input:**
+   - Drag-and-drop upload zone untuk file `.pdf` atau `.docx` (maks. 5MB) dengan indikator parsing teks.
+   - Input wajib: *Target Posisi / Role* (misal: *Digital Marketing Specialist*, *Data Analyst*, *Product Manager*).
+   - Input opsional: *Tempel Deskripsi Pekerjaan / Job Description* (jika `FREEMIUM` atau `PRO_1M`, tampilkan badge *"Fitur Pro 3 & 12 Bulan"* dengan opsi klik untuk upgrade).
+3. **Halaman Hasil Evaluasi (`/dashboard/cv-grader/[id]`):**
+   - **Skor ATS Utama (0–100):** Circular progress gauge animatif dengan kategori warna (*0–59: Perlu Perombakan*, *60–79: Cukup Baik*, *80–100: Sangat Optimal Lolos ATS*).
+   - **Breakdown 4 Parameter (Skor 0–100 per kategori):**
+     1. *ATS Formatting & Struktur*
+     2. *Keyword & Relevansi Industri*
+     3. *Quantifiable Impact (Angka & Pencapaian)*
+     4. *Kejelasan Bahasa & Action Verbs*
+   - **Daftar Saran Perubahan AI (Actionable Feedback):**
+     - Menampilkan daftar poin perbaikan prioritas tinggi, sedang, dan rendah.
+     - Untuk **Freemium**: Tampilkan hanya **3 saran pertama** secara penuh; saran ke-4 hingga akhir ditampilkan dengan efek `backdrop-blur-md` disertai overlay tombol *"Buka Semua Saran & AI Rewriter dengan Pro"*.
+     - Untuk **Pro (1M, 3M, 12M)**: Tampilkan seluruh saran lengkap dengan perbandingan **Before (Kalimat Asli di CV)** vs **After (Rekomendasi AI Berbasis Metrik)** serta tombol *Copy* di setiap saran.
+   - **Aksi Tambahan:**
+     - Tombol *"Unduh Laporan PDF"* (untuk Freemium muncul watermark diagonal `"SCOREMYCV FREE VERSION"`, untuk Pro bersih tanpa watermark).
+     - Tab *"AI Cover Letter"* (khusus Pro 3M & 12M): Menghasilkan surat lamaran profesional berbahasa Indonesia/Inggris sesuai CV yang baru diunggah.
+
+### Fitur 2: AI Mock Interview — Pilihan Ganda (`/dashboard/mock-interview`)
+1. **Halaman Konfigurasi Sesi:**
+   - Cek kuota mingguan: Freemium maksimal **1 sesi/minggu (5 soal)**; Pro **Unlimited (15 soal untuk Pro 1M, 20 soal untuk Pro 3M & 12M)**.
+   - Pilihan Bidang/Role: *Digital Marketing, Software Engineering, Data & Analytics, Product Management, Finance & Accounting, Human Resources, General / Management Trainee*.
+   - Pilihan Level: *Fresh Graduate / Intern* (terbuka untuk semua), *Junior - Mid Level* (Pro), *Senior / Lead* (Pro).
+   - Pilihan Bahasa Soal: *Bahasa Indonesia* atau *Bahasa Inggris*.
+2. **Antarmuka Kuis Interaktif (`/dashboard/mock-interview/session/[id]`):**
+   - Tampilan fokus bebas distraksi: nomor soal (`Soal 1 dari 15`), progress bar, dan *countdown timer* 60 detik per soal.
+   - Soal disusun berbasis **Situational Judgment Test (SJT)** dan **Behavioral STAR Method** dengan **4 pilihan jawaban (A, B, C, D)** yang semuanya terdengar masuk akal namun memiliki bobot penilaian HR berbeda (poin 100, 70, 40, 10).
+   - Navigasi antar soal, indikator soal yang sudah dijawab, dan konfirmasi sebelum klik *"Selesaikan Interview"*.
+3. **Halaman Hasil & Pembahasan (`/dashboard/mock-interview/result/[id]`):**
+   - Skor Akhir (0–100) + predikat kesiapan interview.
+   - **Radar Chart (Recharts):** Visualisasi 5 dimensi kompetensi (*Problem Solving*, *Komunikasi*, *Teamwork & Leadership*, *Inisiatif*, *Kesesuaian Teknis*).
+   - **Pembahasan Detail Per Soal:** Menampilkan pertanyaan, jawaban yang dipilih user, jawaban terbaik (poin 100), dan **Insight Recruiter/HR** mengapa jawaban tersebut paling ideal dalam konteks wawancara kerja nyata.
+
+---
+
+## 4. SISTEM PRICING, CHECKOUT & PAYMENT GATEWAY INDONESIA
+
+Buat halaman pemilihan paket `/dashboard/billing` dan halaman checkout terdedikasi `/checkout?plan=[pro_1m|pro_3m|pro_12m]`.
+
+### A. Ringkasan Pesanan & Kode Promo (`/checkout`)
+- Menampilkan detail paket yang dipilih, masa aktif (30 / 90 / 365 hari), harga dasar, input **Kode Promo** (sediakan kode demo aktif: `LOLOSKERJA10` untuk diskon 10% dan `MAHASISWA20` untuk diskon 20%), dan **Kode Unik 3 Digit** (misal `+ Rp 342`) untuk verifikasi otomatis.
+- Menampilkan rincian total pembayaran akhir secara transparan.
+
+### B. 3 Metode Pembayaran Utama (Tabs / Accordion Interaktif)
+1. **QRIS (Scan Instan — Mendukung Semua E-Wallet & Mobile Banking):**
+   - Tampilkan kartu pembayaran QRIS profesional berlogo **QRIS** dan **GPN**, nama merchant, nominal pembayaran presisi beserta tombol *Salin Nominal*, dan timer batas waktu pembayaran **15:00 menit**.
+   - **Render gambar QRIS asli dari aset lokal `/public/images/qris-afuy.png`** di tengah kartu QRIS (pastikan komponen `<img>` / `next/image` menampilkan gambar tersebut dengan tajam dan proporsional, serta sediakan tombol **"Unduh Kode QRIS"** agar user mobile bisa menyimpan gambar ke galeri).
+   - Tambahkan panduan singkat cara bayar QRIS (GoPay, OVO, DANA, ShopeePay, BCA Mobile, Livin' by Mandiri, BRImo, BNI Mobile).
+2. **Transfer Bank (Virtual Account & Transfer Manual):**
+   - Pilihan Bank dengan logo/ikon jelas: **BCA**, **Mandiri**, **BNI**, **BRI**, dan **BSI**.
+   - Saat bank dipilih, tampilkan:
+     - Nomor Virtual Account dinamis (contoh BCA: `8801081290881234`) + tombol **"Salin Nomor VA"** dengan notifikasi toast *"Berhasil disalin"*.
+     - Nama Penerima: `PT SCOREMYCV DIGITAL INDONESIA`.
+     - Nominal Total + tombol **"Salin Nominal"**.
+     - Accordion instruksi pembayaran via *Mobile Banking* dan *ATM*.
+3. **E-Wallet (Push Notification Instan):**
+   - Pilihan E-Wallet: **GoPay**, **OVO**, **DANA**, **ShopeePay**, dan **LinkAja**.
+   - Input nomor HP terdaftar (`08xx-xxxx-xxxx`) dengan validasi format nomor Indonesia.
+   - Tombol **"Kirim Permintaan Bayar ke E-Wallet"** yang memunculkan modal status *"Menunggu Konfirmasi di Aplikasi [Nama E-Wallet]..."* beserta animasi spinner dan timer.
+
+### C. Alur Konfirmasi Pembayaran & Aktivasi Paket Otomatis
+Pada halaman status pembayaran (`/checkout/payment/[transactionId]`):
+- Sediakan dua mekanisme konfirmasi:
+  1. **Unggah Bukti Pembayaran (Upload Receipt):** User dapat mengunggah screenshot bukti transfer/QRIS (`.jpg/.png`) dan klik *"Konfirmasi Sudah Bayar"*.
+  2. **Tombol Demo / Sandbox Testing:** Tampilkan banner kecil di bagian bawah halaman bertuliskan *"Mode Testing / Sandbox"* dengan tombol **"Simulasikan Pembayaran Berhasil (Instan)"**.
+- **Endpoint Backend (`POST /api/payments/confirm`):**
+  - Mengubah status transaksi pada tabel `transactions` menjadi `PAID` dan mencatat `paidAt`.
+  - Memperbarui kolom `plan` user menjadi paket yang dibeli (`PRO_1M`, `PRO_3M`, atau `PRO_12M`).
+  - Mengatur `planExpiresAt` menjadi `now() + 30/90/365 hari`.
+  - Mengarahkan user ke halaman **`/checkout/success`** yang menampilkan animasi sukses, detail invoice digital (dengan tombol *Download Invoice PDF*), dan tombol *"Mulai Gunakan Fitur Pro Sekarang"* yang langsung membuka seluruh fitur terkunci di dashboard.
+
+---
+
+## 5. SKEMA DATABASE (PRISMA SCHEMA)
+
+```prisma
+model User {
+  id                  String             @id @default(cuid())
+  name                String
+  email               String             @unique
+  passwordHash        String?
+  image               String?
+  plan                String             @default("FREEMIUM") // FREEMIUM, PRO_1M, PRO_3M, PRO_12M
+  planExpiresAt       DateTime?
+  weeklyCvUsed        Int                @default(0)
+  weeklyInterviewUsed Int                @default(0)
+  quotaResetAt        DateTime
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  cvAnalyses          CvAnalysis[]
+  interviewSessions   InterviewSession[]
+  transactions        Transaction[]
+}
+
+model CvAnalysis {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName        String
+  targetRole      String
+  jobDescription  String?
+  extractedText   String
+  atsScore        Int
+  breakdownJson   String   // JSON: { formatting, keywords, impact, clarity }
+  suggestionsJson String   // JSON array: [{ priority, title, issue, beforeText, afterText }]
+  coverLetter     String?
+  createdAt       DateTime @default(now())
+}
+
+model InterviewSession {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role          String
+  difficulty    String
+  language      String   @default("ID")
+  totalScore    Int
+  radarJson     String   // JSON: { problemSolving, communication, leadership, initiative, technical }
+  questionsJson String   // JSON array soal, opsi A-D, bobot poin, dan pembahasan HR
+  userAnswers   String   // JSON array jawaban user
+  createdAt     DateTime @default(now())
+}
+
+model Transaction {
+  id             String    @id @default(cuid())
+  invoiceCode    String    @unique
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planPurchased  String    // PRO_1M, PRO_3M, PRO_12M
+  baseAmount     Int
+  discountAmount Int       @default(0)
+  uniqueCode     Int
+  totalAmount    Int
+  paymentMethod  String    // QRIS, BANK_TRANSFER, EWALLET
+  paymentChannel String    // QRIS_AFUY, BCA, MANDIRI, BNI, BRI, GOPAY, OVO, DANA, SHOPEEPAY
+  vaOrPhone      String?
+  proofImageUrl  String?
+  status         String    @default("PENDING") // PENDING, PAID, EXPIRED
+  paidAt         DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+}
